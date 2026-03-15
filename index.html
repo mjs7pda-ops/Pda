@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MJ.S Drive</title>
+
+<style>
+
+body{
+font-family:Arial;
+margin:0;
+background:#f3ead6;
+transition:0.3s;
+}
+
+header{
+background:linear-gradient(90deg,#ff0000,#ffc300);
+color:white;
+text-align:center;
+padding:15px;
+font-size:22px;
+}
+
+.container{
+max-width:900px;
+margin:auto;
+padding:15px;
+}
+
+/* toolbar */
+
+.toolbar{
+background:white;
+padding:10px;
+border-radius:10px;
+box-shadow:0 4px 10px rgba(0,0,0,0.15);
+margin-bottom:10px;
+display:flex;
+flex-wrap:wrap;
+gap:6px;
+}
+
+button{
+padding:8px 12px;
+border:none;
+border-radius:8px;
+cursor:pointer;
+}
+
+.upload{background:#ffd000}
+.note{background:#ff4b4b;color:white}
+.folder{background:#4caf50;color:white}
+.darkbtn{background:black;color:white}
+
+/* breadcrumb */
+
+#breadcrumb{
+margin-bottom:10px;
+font-size:14px;
+}
+
+/* files */
+
+.file{
+display:flex;
+justify-content:space-between;
+align-items:center;
+background:white;
+padding:10px;
+border-radius:10px;
+margin-bottom:8px;
+box-shadow:0 2px 6px rgba(0,0,0,0.1);
+cursor:pointer;
+transition:0.2s;
+}
+
+.file:hover{
+transform:scale(1.02);
+}
+
+.left{
+display:flex;
+align-items:center;
+gap:10px;
+}
+
+.thumb{
+width:40px;
+height:40px;
+object-fit:cover;
+border-radius:6px;
+}
+
+.icon{
+font-size:22px;
+}
+
+.name{
+font-weight:bold;
+}
+
+.size{
+font-size:12px;
+color:gray;
+}
+
+/* modal */
+
+.modal{
+position:fixed;
+top:0;
+left:0;
+width:100%;
+height:100%;
+background:rgba(0,0,0,0.7);
+display:none;
+justify-content:center;
+align-items:center;
+}
+
+.box{
+background:white;
+padding:20px;
+border-radius:10px;
+width:90%;
+max-width:600px;
+max-height:80%;
+overflow:auto;
+}
+
+textarea{
+width:100%;
+height:250px;
+}
+
+/* dark mode */
+
+.dark{
+background:#121212;
+color:white;
+}
+
+.dark .file{
+background:#222;
+}
+
+.dark .toolbar{
+background:#222;
+}
+
+</style>
+</head>
+
+<body>
+
+<header>MJ.S Drive</header>
+
+<div class="container">
+
+<div class="toolbar">
+
+<input type="file" id="fileInput" multiple hidden>
+<input type="file" id="folderInput" webkitdirectory hidden>
+
+<button class="upload" onclick="fileInput.click()">Upload File</button>
+<button class="folder" onclick="folderInput.click()">Upload Folder</button>
+<button class="note" onclick="openNote()">New Note</button>
+
+<button class="darkbtn" onclick="toggleDark()">🌙</button>
+
+</div>
+
+<div id="breadcrumb"></div>
+
+<div id="list"></div>
+
+</div>
+
+<!-- NOTE EDITOR -->
+
+<div class="modal" id="noteModal">
+<div class="box">
+
+<h3>Note Editor</h3>
+
+<input id="noteName" placeholder="note.txt" style="width:100%;padding:8px">
+
+<textarea id="noteText"></textarea>
+
+<button onclick="saveNote()">Save</button>
+<button onclick="closeNote()">Close</button>
+
+</div>
+</div>
+
+<!-- PREVIEW -->
+
+<div class="modal" id="previewModal">
+<div class="box">
+
+<div id="previewContent"></div>
+
+<button onclick="closePreview()">Close</button>
+
+</div>
+</div>
+
+<script>
+
+/* filesystem */
+
+let fs = JSON.parse(localStorage.getItem("mjs_fs")) || {name:"root",type:"folder",children:[]}
+
+let path=[fs]
+
+function save(){
+localStorage.setItem("mjs_fs",JSON.stringify(fs))
+}
+
+/* icons */
+
+function getIcon(name,type){
+
+if(type=="folder") return "📁"
+if(name.endsWith(".pdf")) return "📑"
+if(name.endsWith(".txt")) return "📄"
+if(name.endsWith(".html")) return "🌐"
+return "📦"
+
+}
+
+/* render */
+
+function render(){
+
+let folder=path[path.length-1]
+
+breadcrumb.innerHTML=path.map((p,i)=>`<span onclick="go(${i})">${p.name}</span>`).join(" / ")
+
+list.innerHTML=""
+
+folder.children.forEach((f,i)=>{
+
+let size=f.data ? (f.data.length/1024).toFixed(1)+" KB" : ""
+
+let thumb=""
+
+if(f.type && f.type.startsWith("image"))
+thumb=`<img class="thumb" src="${f.data}">`
+else
+thumb=`<div class="icon">${getIcon(f.name,f.type)}</div>`
+
+list.innerHTML+=`
+
+<div class="file" data-index="${i}">
+
+<div class="left">
+
+${thumb}
+
+<div>
+<div class="name">${f.name}</div>
+<div class="size">${size}</div>
+</div>
+
+</div>
+
+</div>
+
+`
+
+})
+
+attachEvents()
+
+}
+
+render()
+
+/* navigation */
+
+function go(i){
+
+path=path.slice(0,i+1)
+
+render()
+
+}
+
+function openFolder(i){
+
+path.push(path[path.length-1].children[i])
+
+render()
+
+}
+
+/* upload file */
+
+fileInput.onchange=e=>{
+
+Array.from(e.target.files).forEach(file=>{
+
+let reader=new FileReader()
+
+reader.onload=function(){
+
+path[path.length-1].children.push({
+name:file.name,
+type:file.type,
+data:reader.result
+})
+
+save()
+
+render()
+
+}
+
+reader.readAsDataURL(file)
+
+})
+
+}
+
+/* upload folder */
+
+folderInput.onchange=e=>{
+
+Array.from(e.target.files).forEach(file=>{
+
+let reader=new FileReader()
+
+reader.onload=function(){
+
+path[path.length-1].children.push({
+name:file.webkitRelativePath,
+type:file.type,
+data:reader.result
+})
+
+save()
+
+render()
+
+}
+
+reader.readAsDataURL(file)
+
+})
+
+}
+
+/* note */
+
+function openNote(){
+
+noteModal.style.display="flex"
+
+noteText.value=localStorage.getItem("autosave_note")||""
+
+noteText.oninput=()=>{
+localStorage.setItem("autosave_note",noteText.value)
+}
+
+}
+
+function saveNote(){
+
+let name=noteName.value||"note.txt"
+
+path[path.length-1].children.push({
+name:name,
+type:"text",
+data:noteText.value
+})
+
+save()
+
+closeNote()
+
+render()
+
+}
+
+function closeNote(){
+
+noteModal.style.display="none"
+
+}
+
+/* preview */
+
+function previewFile(i){
+
+let f=path[path.length-1].children[i]
+
+previewModal.style.display="flex"
+
+if(f.type.startsWith("image")){
+
+previewContent.innerHTML=`<img src="${f.data}" style="max-width:100%">`
+
+}
+else if(f.name.endsWith(".pdf")){
+
+previewContent.innerHTML=`<iframe src="${f.data}" style="width:100%;height:500px"></iframe>`
+
+}
+else if(f.name.endsWith(".html")){
+
+previewContent.innerHTML=`<iframe src="${f.data}" style="width:100%;height:400px"></iframe>`
+
+}
+else{
+
+previewContent.innerHTML=`<pre>${f.data}</pre>`
+
+}
+
+}
+
+function closePreview(){
+
+previewModal.style.display="none"
+
+}
+
+/* download */
+
+function downloadFile(i){
+
+let f=path[path.length-1].children[i]
+
+let a=document.createElement("a")
+
+a.href=f.data
+
+a.download=f.name
+
+a.click()
+
+}
+
+/* delete */
+
+function deleteFile(i){
+
+let pass=prompt("Enter password")
+
+if(pass==="characters@MJS"){
+
+path[path.length-1].children.splice(i,1)
+
+save()
+
+render()
+
+}else{
+
+alert("Wrong password")
+
+}
+
+}
+
+/* events */
+
+function attachEvents(){
+
+document.querySelectorAll(".file").forEach(card=>{
+
+let timer
+
+card.ontouchstart=()=>{
+
+timer=setTimeout(()=>{
+
+let i=card.dataset.index
+
+let action=prompt("preview / download / delete")
+
+if(action=="preview") previewFile(i)
+if(action=="download") downloadFile(i)
+if(action=="delete") deleteFile(i)
+
+},600)
+
+}
+
+card.ontouchend=()=>clearTimeout(timer)
+
+card.onclick=()=>{
+
+let i=card.dataset.index
+
+let f=path[path.length-1].children[i]
+
+if(f.type=="folder") openFolder(i)
+else previewFile(i)
+
+}
+
+})
+
+}
+
+/* dark mode */
+
+function toggleDark(){
+
+document.body.classList.toggle("dark")
+
+}
+
+</script>
+
+</body>
+</html>
